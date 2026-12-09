@@ -612,6 +612,13 @@ export default function (pi: ExtensionAPI) {
   let branchBroken = "";
   let consecutiveProviderErrors = 0;
   let providerRecovery: ProviderRecovery | null = null;
+  type MainUiCtx = {
+    ui?: {
+      setStatus?: (key: string, text: string | undefined) => void;
+      theme?: { fg?: (color: "warning", text: string) => string };
+    };
+  };
+  let latestMainCtx: MainUiCtx | undefined;
   // A revision advances only after fm_branch_report has appended successfully,
   // so a prompt can prove that it created a durable outcome after claiming its
   // wake rows without relying on provider text or incidental session shape.
@@ -727,6 +734,21 @@ export default function (pi: ExtensionAPI) {
     if (ctx?.modelRegistry) mainModelRegistry = ctx.modelRegistry;
   }
 
+  function setBranchCooldownStatus(active: boolean): void {
+    try {
+      const ui = latestMainCtx?.ui;
+      if (!ui?.setStatus) return;
+      if (!active) {
+        ui.setStatus("fm-branch", undefined);
+        return;
+      }
+      const label = ui.theme?.fg?.("warning", "branch:cooldown") ?? "branch:cooldown";
+      ui.setStatus("fm-branch", label);
+    } catch {
+      // Headless/test contexts may omit or stub ui.setStatus.
+    }
+  }
+
   function deliverBranchHealthNote(text: string): void {
     const message = { customType: "fm-branch-merge", content: `${MERGE_NOTE_BOAT} ${text}`, display: true };
     if (mainStreaming) pi.sendMessage(message, { deliverAs: "nextTurn" });
@@ -747,6 +769,7 @@ export default function (pi: ExtensionAPI) {
       retryNotBefore: Date.now() + cooldownMs,
       probeInFlight: false,
     };
+    setBranchCooldownStatus(true);
     if (firstLatch) {
       deliverBranchHealthNote("Supervision branch paused after repeated provider errors; main will handle wakes while it cools down.");
     }
@@ -758,6 +781,7 @@ export default function (pi: ExtensionAPI) {
     if (!providerRecovery) return;
     branchBroken = "";
     providerRecovery = null;
+    setBranchCooldownStatus(false);
     deliverBranchHealthNote("Supervision branch recovered after a successful cooldown probe.");
   }
 
@@ -1668,6 +1692,7 @@ ${context.command}
     branchBroken = "";
     consecutiveProviderErrors = 0;
     providerRecovery = null;
+    setBranchCooldownStatus(false);
     const stale = branch;
     branch = null;
     if (!stale) return;
@@ -1746,6 +1771,7 @@ ${context.command}
       return;
     }
     if (!("prompt" in event)) return;
+    if (ctx?.ui) latestMainCtx = ctx;
     rememberMainModel(ctx);
     currentMainSession = ctx?.sessionManager ?? null;
     const promptGeneration = generation;
@@ -1773,7 +1799,8 @@ ${context.command}
     // so a fresh copy may be queued again once this run settles unacknowledged.
     if (processing) processing.nextTurnQueued = false;
   });
-  pi.on?.("turn_start", () => {
+  pi.on?.("turn_start", (_event, ctx) => {
+    if (ctx?.ui) latestMainCtx = ctx;
     userMessageThisTurn = false;
   });
   pi.on?.("message_start", (event) => {
@@ -1887,6 +1914,7 @@ ${context.command}
   // receives the dialog of the main session it is supervising from that
   // session's start.
   pi.on?.("session_start", async (_event, ctx) => {
+    if (ctx?.ui) latestMainCtx = ctx;
     rememberMainModel(ctx);
     currentMainSession = ctx?.sessionManager ?? null;
     // Every field this new generation depends on is set before the first
@@ -1896,6 +1924,7 @@ ${context.command}
     branchBroken = "";
     consecutiveProviderErrors = 0;
     providerRecovery = null;
+    setBranchCooldownStatus(false);
     generation += 1;
     activeProcessing = null;
     userMessageThisTurn = false;
