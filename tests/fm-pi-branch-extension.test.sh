@@ -1798,6 +1798,73 @@ EOF
   pass "branch prompt_cache_key is stable per home across sessions and distinct between homes"
 }
 
+test_branch_gateway_oai_headers_hook() {
+  local repo home out status
+  repo="$TMP_ROOT/gateway-headers-root"
+  home="$TMP_ROOT/gateway-headers-home"
+  mkdir -p "$home/state" "$home/config"
+  install_pi_branch_extension_fixture "$repo"
+  PLUGIN="$repo/.pi/extensions/fm-branch-supervision.ts" FM_HOME="$home" FM_ROOT_OVERRIDE="$ROOT" \
+    DRIVER_PRELUDE="$DRIVER_PRELUDE" node --input-type=module > "$TMP_ROOT/node-output" 2>&1 <<'EOF'
+const prelude = process.env.DRIVER_PRELUDE;
+await eval(`(async () => { ${prelude}; globalThis.__t = { dispatch, settle }; })()`);
+const { dispatch, settle } = globalThis.__t;
+dispatch("signal: gateway headers probe");
+await settle(() => (globalThis.__fmPrompts ?? []).length === 1, "branch wake prompt");
+const loader = globalThis.__fmLoaders[0];
+for (const key of ["noExtensions", "noSkills", "noPromptTemplates", "noThemes", "noContextFiles"]) {
+  if (loader.options[key] !== true) throw new Error(`branch loader must keep ${key}: ${loader.options[key]}`);
+}
+const factories = loader.options.extensionFactories ?? [];
+const entry = factories.find((f) => typeof f !== "function" && f.name === "fm-branch-gateway-oai-headers");
+if (!entry) throw new Error("fm-branch-gateway-oai-headers factory not registered");
+let handler = null;
+entry.factory({ on: (e, h) => { if (e === "before_provider_headers") handler = h; } });
+if (!handler) throw new Error("before_provider_headers hook not registered");
+
+// Targeted provider: harness-gw-oai suppresses both Authorization casings while
+// retaining x-api-key and all other headers.
+const gwHeaders = {
+  Authorization: "Bearer synthetic-token",
+  authorization: "Bearer synthetic-token",
+  "x-api-key": "synthetic-gateway-key",
+  "x-custom": "keep-me",
+};
+handler({ type: "before_provider_headers", headers: gwHeaders }, { model: { provider: "harness-gw-oai", id: "gpt-5" } });
+if (gwHeaders.Authorization !== null || gwHeaders.authorization !== null) {
+  throw new Error(`expected both Authorization casings to be null for harness-gw-oai: ${JSON.stringify(gwHeaders)}`);
+}
+if (gwHeaders["x-api-key"] !== "synthetic-gateway-key" || gwHeaders["x-custom"] !== "keep-me") {
+  throw new Error(`gateway hook altered non-Authorization headers: ${JSON.stringify(gwHeaders)}`);
+}
+
+// Untouched providers and missing model context preserve all headers.
+for (const provider of ["openai", "anthropic", undefined]) {
+  const otherHeaders = {
+    Authorization: "Bearer synthetic-other-token",
+    authorization: "Bearer synthetic-other-token",
+    "x-api-key": "synthetic-other-key",
+  };
+  handler(
+    { type: "before_provider_headers", headers: otherHeaders },
+    provider ? { model: { provider, id: "m" } } : {},
+  );
+  if (
+    otherHeaders.Authorization !== "Bearer synthetic-other-token" ||
+    otherHeaders.authorization !== "Bearer synthetic-other-token" ||
+    otherHeaders["x-api-key"] !== "synthetic-other-key"
+  ) {
+    throw new Error(`gateway hook modified headers for ${String(provider)}: ${JSON.stringify(otherHeaders)}`);
+  }
+}
+process.exit(0);
+EOF
+  status=$?
+  out=$(cat "$TMP_ROOT/node-output")
+  expect_code 0 "$status" "branch gateway oai headers hook failed: $out"
+  pass "branch harness-gw-oai before_provider_headers suppresses Authorization while preserving x-api-key and other providers"
+}
+
 test_branch_default_on_heartbeat_afk_and_fallback() {
   local repo broken home out status
   repo="$TMP_ROOT/gating-root"
@@ -6296,6 +6363,7 @@ test_branch_dispatch_resolves_terminal_keyed_orca_stale_row
 test_branch_dispatch_keeps_project_with_canonical_owner
 test_branch_dispatch_routes_secondmate_signal_by_new_span
 test_branch_cache_key_is_per_home_stable
+test_branch_gateway_oai_headers_hook
 test_branch_default_on_heartbeat_afk_and_fallback
 test_away_record_parks_main_and_presents_after_archive
 test_away_unchanged_held_outcome_reaches_the_captain_once_until_a_new_event

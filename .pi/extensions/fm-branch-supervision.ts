@@ -1415,6 +1415,21 @@ export default function (pi: ExtensionAPI) {
             });
           },
         },
+        {
+          name: "fm-branch-gateway-oai-headers",
+          factory: (branchPi: ExtensionAPI) => {
+            // The Harness OpenAI gateway route authenticates via x-api-key and
+            // rejects Pi's default Authorization: Bearer header with HTTP 401.
+            // Because the isolated branch loader disables extension discovery
+            // (noExtensions: true), mirror only this route-specific header
+            // suppression here while leaving all other providers untouched.
+            branchPi.on("before_provider_headers", (event, ctx) => {
+              if (ctx.model?.provider !== "harness-gw-oai") return;
+              event.headers["Authorization"] = null as unknown as string;
+              event.headers["authorization"] = null as unknown as string;
+            });
+          },
+        },
       ],
     });
     await loader.reload();
