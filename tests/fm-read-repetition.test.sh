@@ -322,7 +322,8 @@ check("primary ownership requires exact root, primary PID marker, session namesp
     if (!(path in files)) throw new Error("absent fixture"); return files[path];
   } };
   assert.equal(primaryOwnsContext(ctx, opts), true);
-  for (const platform of ["darwin", "win32"] as const) assert.equal(primaryOwnsContext(ctx, { ...opts, platform }), false);
+  assert.equal(primaryOwnsContext(ctx, { ...opts, platform: "darwin" }), true);
+  assert.equal(primaryOwnsContext(ctx, { ...opts, platform: "win32" }), false);
   for (const env of [{ FM_TASK_ID: "worker" }, { FM_TASK_INBOX: "worker-inbox" }, { FM_SUPERVISION_ACTOR: "branch" }])
     assert.equal(primaryOwnsContext(ctx, { ...opts, env }), false);
   assert.equal(primaryOwnsContext(ctx, { ...opts, pid: 600 }), false); // nested Pi probe
@@ -448,10 +449,10 @@ check("load diagnostics refuse legacy collisions and unsupported activation with
     writeFileSync(config, '{}');
     assert.equal(loadReadRepetitionLimits(dir, config).enabled, false);
     writeFileSync(config, '{"enabled":true}');
-    assert.equal(loadReadRepetitionLimits(dir, config, "linux").enabled, true);
-    for (const platform of ["darwin", "win32"] as const) {
-      assert.throws(() => loadReadRepetitionLimits(dir, config, platform), /supports Linux Pi only/);
+    for (const platform of ["linux", "darwin"] as const) {
+      assert.equal(loadReadRepetitionLimits(dir, config, platform).enabled, true);
     }
+    assert.throws(() => loadReadRepetitionLimits(dir, config, "win32"), /supports Linux and macOS Pi only/);
     writeFileSync(legacy, 'private workaround bytes');
     assert.throws(() => loadReadRepetitionLimits(dir, config, "linux"), /Legacy.*move its entrypoint outside/);
     assert.equal(readFileSync(legacy, 'utf8'), 'private workaround bytes');
@@ -519,7 +520,7 @@ check("configured threshold and time window govern execution, disabled guard sta
   assert.equal(h.aborts, 0);
 });
 
-check("Linux real parent ancestry is read through ps", () => {
+check("real parent ancestry is read through ps on Linux and macOS", () => {
   const encoded = `--${root.slice(1).replaceAll("/", "-")}--`;
   const ctx: any = { cwd: root, sessionManager: {
     getCwd: () => root, getSessionDir: () => `/fixture-agent/sessions/${encoded}`,
@@ -532,7 +533,7 @@ check("Linux real parent ancestry is read through ps", () => {
     assert.equal(primaryOwnsContext(ctx, { ...options, env }), false);
   }
   assert.equal(primaryOwnsContext(ctx, { ...options, read: () => "" }), false);
-}, process.platform === "linux");
+}, process.platform === "linux" || process.platform === "darwin");
 check("numbered backlog excerpts stop before fourth identical read", () => {
   const command = `(cd /fixture && sed -n '180,230p' BACKLOG.md | nl -ba -v180)`;
   assert.ok(identifyRead("bash", {command}, root));

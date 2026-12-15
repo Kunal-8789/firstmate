@@ -21,7 +21,8 @@ type PrimaryOptions = {
 
 export function primarySessionContext(ctx: ExtensionContext, options: PrimaryOptions): boolean {
   try {
-    if ((options.platform ?? process.platform) !== "linux" ||
+    const platform = options.platform ?? process.platform;
+    if ((platform !== "linux" && platform !== "darwin") ||
         options.env.FM_TASK_ID || options.env.FM_TASK_INBOX || options.env.FM_SUPERVISION_ACTOR ||
         physical(options.home) !== physical(options.root) || physical(ctx.cwd) !== physical(options.root) ||
         physical(ctx.sessionManager.getCwd()) !== physical(options.root)) return false;
@@ -44,7 +45,7 @@ export function primaryOwnsContext(ctx: ExtensionContext, options: PrimaryOption
     let pid = options.pid;
     for (let i = 0; i < 8 && pid > 1; i++) {
       if (String(pid) === lockPid) return true;
-      // Linux is the currently verified platform, including wrapper ancestry.
+      // Linux and macOS are supported platforms, including wrapper ancestry.
       pid = (options.parentPid ?? ((child) => {
         if (process.platform === "win32") return 0;
         const result = spawnSync("ps", ["-o", "ppid=", "-p", String(child)], {
@@ -156,7 +157,7 @@ export function loadReadRepetitionLimits(home: string, config: string, platform 
     limits = DEFAULT_LIMITS;
   }
   if (!limits.enabled) return limits;
-  if (platform !== "linux") throw new Error("Read repetition guard currently supports Linux Pi only; disable enabled in read-repetition.json on this platform.");
+  if (platform !== "linux" && platform !== "darwin") throw new Error("Read repetition guard currently supports Linux and macOS Pi only; disable enabled in read-repetition.json on this platform.");
   // The managed entrypoint and helper deliberately use different names from
   // the ignored workaround, so even a pre-feature updater preserves its bytes.
   const legacy = join(home, ".pi/extensions/fm-read-repetition-guard.ts");
