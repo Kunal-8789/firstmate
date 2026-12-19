@@ -213,7 +213,7 @@ The cap applies to secondmates loading the same extension, but does not affect w
 
 ## Pi repeated-read containment
 
-The tracked `.pi/extensions/fm-primary-read-repetition.ts` extension provides an optional read-loop safeguard for a Linux Pi primary.
+The tracked `.pi/extensions/fm-primary-read-repetition.ts` extension provides an optional read-loop safeguard for a Linux or macOS Pi primary.
 It is off by default, including when configuration is absent or omits `enabled`.
 When enabled, it stops the owning primary after three identical recognized reads return the same successful result within fifteen minutes.
 It blocks the next call before execution and requires fresh interactive or RPC user input to resume.
@@ -235,8 +235,8 @@ Configuration changes require the next extension load.
 
 Ownership requires the effective home, current directory, session directory and primary PID marker to match this primary, with the session lock naming its process or a verified ancestor.
 Workers, supervision branches, foreign owners and nested capability probes remain outside the guard.
-Linux ancestry uses bounded `ps` queries, including when a wrapper holds the lock.
-Enabled configuration on macOS or Windows reports an unsupported-platform load error; those platforms have no protection claim.
+Linux and macOS ancestry use bounded `ps` queries, including when a wrapper holds the lock.
+Enabled configuration on Windows or other unsupported platforms reports an unsupported-platform load error; those platforms have no protection claim.
 Missing ownership evidence leaves the guard inactive without writing session history or aborting another session.
 A proven owner records `fm-read-repetition-activation-v1` in its Pi session journal with the effective limits and restored latch state; extension discovery alone is not evidence of activation.
 

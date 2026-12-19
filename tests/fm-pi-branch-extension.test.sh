@@ -2983,12 +2983,27 @@ import { existsSync } from "node:fs";
 let now = 1_000_000;
 Date.now = () => now;
 const entries = [];
+const branchStatuses = [];
+const mainUi = {
+  setStatus(key, text) {
+    if (key === "fm-branch") branchStatuses.push(text);
+  },
+  theme: {
+    fg(color, text) {
+      return `${color}:${text}`;
+    },
+  },
+};
 await fire("session_start", {}, {
+  ui: mainUi,
   sessionManager: {
     getSessionFile: () => `${home}/main.jsonl`,
     getEntries: () => entries,
   },
 });
+if (branchStatuses.length !== 1 || branchStatuses[0] !== undefined) {
+  throw new Error(`session_start should clear fm-branch status: ${JSON.stringify(branchStatuses)}`);
+}
 globalThis.__fmInitialBranchMessages = Array.from({ length: 100 }, (_, index) => ({
   role: index % 2 === 0 ? "user" : "assistant",
   content: `old context ${index}`,
@@ -3084,6 +3099,9 @@ const pauseNotes = sentToMain.filter((sent) => sent.message.content.includes("Su
 if (pauseNotes.length !== 1 || pauseNotes[0].message.content.includes("\n")) {
   throw new Error(`the first latch must surface exactly one one-line note: ${JSON.stringify(pauseNotes)}`);
 }
+if (branchStatuses.at(-1) !== "warning:branch:cooldown") {
+  throw new Error(`latching the branch must set fm-branch footer warning: ${JSON.stringify(branchStatuses)}`);
+}
 
 // No provider attempt occurs inside the first five-minute cooldown. Exactly
 // one probe is accepted when it elapses, and all other wakes remain on main
@@ -3129,6 +3147,9 @@ if (mainUserMessages.length !== 0) throw new Error("a successful recovery probe 
 const recoveryNotes = sentToMain.filter((sent) => sent.message.content.includes("Supervision branch recovered after a successful cooldown probe"));
 if (recoveryNotes.length !== 1 || recoveryNotes[0].message.content.includes("\n")) {
   throw new Error(`recovery must surface exactly one one-line note: ${JSON.stringify(recoveryNotes)}`);
+}
+if (branchStatuses.at(-1) !== undefined) {
+  throw new Error(`recovery must clear fm-branch footer warning: ${JSON.stringify(branchStatuses)}`);
 }
 
 // The durable report cleared both the latch and the old streak: one new
