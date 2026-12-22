@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Detect the agent harness this process tree runs on.
-# Usage: fm-harness.sh                  print own harness: claude|codex|opencode|pi|pi-signed|grok|kimi|cursor|gemini|muse|rovo|omp|agy|devin|commandcode|polytoken|cortex|kiro|hermes|abacusai|unknown
+# Usage: fm-harness.sh                  print own harness: claude|codex|opencode|pi|pi-signed|grok|kimi|cursor|gemini|muse|rovo|omp|agy|devin|commandcode|polytoken|cortex|kiro|hermes|abacusai|auggie|unknown
 #        fm-harness.sh crew             print the effective CREWMATE harness
 #                                        (config/crew-harness; "default" resolves to own)
 #        fm-harness.sh secondmate [id]  print the harness the PRIMARY uses to launch
@@ -85,6 +85,8 @@ CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 . "${SCRIPT_DIR:-/}/fm-omp-process-lib.sh"
 # shellcheck source=bin/fm-agy-process-lib.sh
 . "${SCRIPT_DIR:-/}/fm-agy-process-lib.sh"
+# shellcheck source=bin/fm-auggie-process-lib.sh
+. "${SCRIPT_DIR:-/}/fm-auggie-process-lib.sh"
 
 # Keep the parent walks in sync with fm_harness_ancestry_pids in
 # bin/fm-session-lock-lib.sh. Otherwise the deeply nested Codex SessionStart
@@ -147,6 +149,13 @@ harness_marker() {
     echo omp
     return
   fi
+  # auggie sets PI_CODING_AGENT=true on its process environment, so checking
+  # FM_AUGGIE_HARNESS with verified auggie ancestry ahead of PI_CODING_AGENT
+  # prevents an auggie worker from claiming pi when both are present.
+  if [ "${FM_AUGGIE_HARNESS:-}" = auggie ] && ancestry_names_auggie; then
+    echo auggie
+    return
+  fi
   [ "${CLAUDECODE:-}" = "1" ] && { echo claude; return; }
   if [ "${PI_CODING_AGENT:-}" = "true" ]; then
     if [ "${FM_PI_HARNESS:-}" = pi-signed ]; then echo pi-signed; else echo pi; fi
@@ -191,6 +200,18 @@ ancestry_names_omp() {
   return 1
 }
 
+ancestry_names_auggie() {
+  local pid=$$ args hop=0
+  while [ "$hop" -lt "$HARNESS_ANCESTRY_HOPS" ]; do
+    hop=$((hop + 1))
+    args=$(ps -o args= -p "$pid" 2>/dev/null) || args=
+    fm_auggie_process_matches "$args" "$pid" && return 0
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    [ -n "$pid" ] && [ "$pid" -gt 1 ] || return 1
+  done
+  return 1
+}
+
 # Print "<strength> <harness>" when one process identifies a harness, or nothing.
 # Strength records how the match was made:
 #   comm - the ancestor's own executable name identifies the harness. This is a
@@ -214,6 +235,10 @@ harness_process_verdict() {  # <pid>
   args=$(ps -o args= -p "$pid" 2>/dev/null) || args=
   if fm_hermes_process_matches "$args" "$pid"; then
     echo "comm hermes"
+    return
+  fi
+  if fm_auggie_process_matches "$args" "$pid"; then
+    echo "comm auggie"
     return
   fi
   # omp, compiled binary or bun package (bin/fm-omp-process-lib.sh owns both

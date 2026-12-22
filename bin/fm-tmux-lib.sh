@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck source=bin/fm-hermes-process-lib.sh
 . "${BASH_SOURCE[0]%/*}/fm-hermes-process-lib.sh"
+# shellcheck source=bin/fm-auggie-process-lib.sh
+. "${BASH_SOURCE[0]%/*}/fm-auggie-process-lib.sh"
 
 # fm-tmux-lib.sh — shared tmux pane primitives for firstmate.
 #
@@ -133,6 +135,7 @@ fm_tmux_composer_identity() {  # <target>
         if [ -z "$owner" ]; then
           args=$(LC_ALL=C ps -p "$pid" -o args= 2>/dev/null) || args=
           fm_hermes_process_matches "$args" "$pid" && owner=hermes
+          [ -n "$owner" ] || ! fm_auggie_process_matches "$args" "$pid" || owner=auggie
         fi
         [ -n "$owner" ] && break
       done <<EOF

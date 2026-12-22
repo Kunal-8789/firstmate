@@ -33,6 +33,7 @@
 # never classify another adapter):
 #   pi-ext           Pi/pi-signed per-task extension (agent_start/agent_settled)
 #   omp-ext          omp (Oh My Pi) per-task extension (agent_start/agent_end without willContinue)
+#   auggie-ext       auggie per-task extension (agent_start/agent_end without willRetry)
 #   opencode-plugin  OpenCode per-task plugin (2.x session.execution.*;
 #                    1.x session.status/session.idle, also accepted by 2.x)
 #   claude-hook      Claude lifecycle hooks (UserPromptSubmit/Stop/StopFailure/SessionEnd)
@@ -354,6 +355,7 @@ fm_busy_sources_for_harness() {  # <harness>
     kiro) adapter=kiro-hook ;;
     pi|pi-signed) adapter=pi-ext ;;
     omp) adapter=omp-ext ;;
+    auggie) adapter=auggie-ext ;;
     kimi*)
       fm_busy_kimi_verified || { printf ''; return 0; }
       adapter='kimi-wire kimi-hook'

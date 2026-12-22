@@ -268,7 +268,7 @@
 #   profile consultation. A --secondmate spawn is exempt and resolves the SECONDMATE
 #   harness (config/secondmate-harness -> config/crew-harness -> own), so the
 #   secondmate-vs-crewmate split is DURABLE across every respawn (recovery,
-#   /updatefirstmate, restart). A bare adapter name (claude|codex|opencode|pi|pi-signed|grok|kimi|cursor|gemini|muse|rovo|omp|agy|devin|commandcode|cortex|kiro|abacusai)
+#   /updatefirstmate, restart). A bare adapter name (claude|codex|opencode|pi|pi-signed|grok|kimi|cursor|gemini|muse|rovo|omp|agy|devin|commandcode|cortex|kiro|abacusai|auggie)
 #   overrides it for this spawn (either kind). A non-flag string containing
 #   whitespace is treated as a RAW launch command - the escape hatch for verifying
 #   new adapters. For pi and pi-signed, fm-spawn resolves the selected executable
@@ -615,6 +615,9 @@
 #                  auto-discovery cannot load it a second time; a secondmate names
 #                  this -e and still does not name its auto-discovered primary extensions)
 #     __OMPWORKERCFG__ absolute path to the tracked .omp/fm-worker-overlay.yml posture overlay
+#     __AUGGIEBIN__ quoted concrete auggie executable path resolved from PATH
+#     __AUGGIEEXT__ absolute path to state/<task-id>.auggie-ext.ts (auggie busy-state extension)
+#     __AUGGIESESSION__ absolute path to state/<task-id>.auggie-session.jsonl
 #     __OPINPUT__   absolute path to the canonical operational-input encoder
 #     __BRIEFDOORBELL__ quoted printable doorbell naming the launch-brief record this
 #                  script published into the receiving home's operational inbox
@@ -2748,7 +2751,7 @@ if [ "$RELAUNCH" -eq 1 ]; then
   }
 elif [ "$KIND" = secondmate ]; then
   case "${POS[1]:-}" in
-  '' | claude | codex | opencode | pi | pi-signed | grok | kimi | cursor | gemini | muse | rovo | omp | agy | devin | commandcode | polytoken | cortex | kiro | hermes | abacusai)
+  '' | claude | codex | opencode | pi | pi-signed | grok | kimi | cursor | gemini | muse | rovo | omp | agy | devin | commandcode | polytoken | cortex | kiro | hermes | abacusai | auggie)
     ARG3=${POS[1]:-}
     ;;
   *' '*)
@@ -3239,6 +3242,16 @@ launch_template() {
   # verified. The in-pane boundary script owns the Claude-marker clearing and
   # the ABACUS_* pins; the other foreign markers are cleared here.
   abacusai) printf '%s' 'env -u PI_CODING_AGENT -u GROK_AGENT -u FM_PI_HARNESS -u FM_OMP_HARNESS -u ATLASSIAN_AGENT_TYPE -u ROVODEV_CLI __ABACUSEXEC__ __ABACUSBIN__ --permission-mode unsupervised __ABACUSADDDIRS__--settings __ABACUSSETTINGS__ __MODELFLAG____EFFORTFLAG____BRIEFDOORBELL__' ;;
+  # Auggie CLI (@augmentcode/auggie): a Pi-lineage interactive node bundle
+  # whose extension API supports agent_start, turn_end, and agent_end (with
+  # willRetry, no agent_settled). --allow-indexing skips the per-worktree
+  # workspace-indexing permission dialog that otherwise blocks every fresh
+  # worktree; folder-trust ("Do you trust this folder?") is never auto-accepted
+  # and is caught loudly by the launch gate. --session pins a per-task JSONL
+  # session file under state/ for isolated persistence and relaunch resume.
+  # FM_AUGGIE_HARNESS=auggie + auggie ancestry overrides the PI_CODING_AGENT=true
+  # env var auggie sets on its own process.
+  auggie) printf '%s' 'env -u CLAUDECODE -u PI_CODING_AGENT -u GROK_AGENT -u FM_PI_HARNESS -u FM_OMP_HARNESS -u FM_HERMES_HARNESS -u GEMINI_CLI -u CURSOR_AGENT -u CURSOR_INVOKED_AS -u ATLASSIAN_AGENT_TYPE -u ROVODEV_CLI FM_AUGGIE_HARNESS=auggie __AUGGIEBIN__ --allow-indexing --session __AUGGIESESSION__ -e __AUGGIEEXT__ __MODELFLAG____EFFORTFLAG__"$(__OPINPUT__ encode launch-brief < __BRIEF__)"' ;;
   # Hermes's native interactive query starts a visible TUI, never one-shot.
   hermes) printf '%s' 'env -u CLAUDECODE -u PI_CODING_AGENT -u GROK_AGENT -u FM_PI_HARNESS -u FM_OMP_HARNESS -u ATLASSIAN_AGENT_TYPE -u ROVODEV_CLI FM_HERMES_HARNESS=hermes HERMES_HOME=__HERMESHOME__ HERMES_MANAGED_DIR=__HERMESHOOKS__ __HERMESBIN__ __HERMESPROFILE__chat --tui --yolo --accept-hooks -q "$(__OPINPUT__ encode launch-brief < __BRIEF__)"' ;;
   # Kimi Code rejects a positional prompt, so it launches bare and receives
@@ -3397,7 +3410,7 @@ fi
 # kiro has none either: this task verified only crewmate-side launch, busy state,
 # interrupt, exit, and resume on the V2 engine, and docs/supervision-protocols/
 # carries no kiro wake protocol (kiro-cli 2.21.4).
-if [ "$KIND" = secondmate ] && { [ "$HARNESS" = muse ] || [ "$HARNESS" = gemini ] || [ "$HARNESS" = devin ] || [ "$HARNESS" = commandcode ] || [ "$HARNESS" = polytoken ] || [ "$HARNESS" = cortex ] || [ "$HARNESS" = kiro ] || [ "$HARNESS" = hermes ] || [ "$HARNESS" = abacusai ]; }; then
+if [ "$KIND" = secondmate ] && { [ "$HARNESS" = muse ] || [ "$HARNESS" = gemini ] || [ "$HARNESS" = devin ] || [ "$HARNESS" = commandcode ] || [ "$HARNESS" = polytoken ] || [ "$HARNESS" = cortex ] || [ "$HARNESS" = kiro ] || [ "$HARNESS" = hermes ] || [ "$HARNESS" = abacusai ] || [ "$HARNESS" = auggie ]; }; then
   echo "error: $HARNESS is a verified crewmate/scout adapter only and cannot run a secondmate; it has no primary supervision protocol. Select a harness verified for secondmates." >&2
   exit 1
 fi
@@ -3558,6 +3571,12 @@ omp)
   OMP_WORKER_CFG="$FM_ROOT/.omp/fm-worker-overlay.yml"
   [ -f "$OMP_WORKER_CFG" ] || {
     echo "error: omp worker posture overlay missing at $OMP_WORKER_CFG; a worker launched without it can park on the captain's own approval or plan-mode settings" >&2
+    exit 1
+  }
+  ;;
+auggie)
+  AUGGIE_BIN=$(resolve_pi_executable auggie) || {
+    echo "error: auggie executable not found on PATH; install Auggie CLI or select a different verified harness" >&2
     exit 1
   }
   ;;
@@ -3947,7 +3966,7 @@ model_flag_for_harness() {
     [ "$oc_major" = 1 ] || return 0
     printf -- '--model %s ' "$(shell_quote "$model")"
     ;;
-  claude | codex | pi | pi-signed | grok | kimi | cursor | gemini | muse | rovo | omp | agy | devin | commandcode | cortex | kiro | abacusai)
+  claude | codex | pi | pi-signed | grok | kimi | cursor | gemini | muse | rovo | omp | agy | devin | commandcode | cortex | kiro | abacusai | auggie)
     printf -- '--model %s ' "$(shell_quote "$model")"
     ;;
   # polytoken encodes reasoning effort inside the model reference, so the
@@ -4040,6 +4059,13 @@ effort_flag_for_harness() {
   omp)
     # omp 18.1.11 --thinking accepts off|minimal|low|medium|high|xhigh|max|auto,
     # a superset of the shared vocabulary, so every level maps straight across.
+    case "$effort" in
+    low | medium | high | xhigh | max) printf -- '--thinking %s ' "$(shell_quote "$effort")" ;;
+    esac
+    ;;
+  auggie)
+    # auggie 1.2.3 --thinking accepts low|medium|high|xhigh|max and warns/falls
+    # back cleanly when a specific model supports a narrower set.
     case "$effort" in
     low | medium | high | xhigh | max) printf -- '--thinking %s ' "$(shell_quote "$effort")" ;;
     esac
@@ -6291,6 +6317,58 @@ abacusai_spawn_fail() {  # <detail>
   fi
 }
 
+AUGGIE_GATE_DETAIL=
+
+auggie_turn_started() {
+  local rec
+  rec=$(fm_busy_record_read "$STATE_REAL" "$ID" 2>/dev/null) || return 1
+  case " $rec " in *" auggie-ext "*) return 0 ;; esac
+  return 1
+}
+
+auggie_wait_for_launch() {
+  local pane i=0
+  local max=${FM_AUGGIE_READY_POLLS:-120} interval=${FM_AUGGIE_POLL_INTERVAL:-0.5}
+  while [ "$i" -lt "$max" ]; do
+    if auggie_turn_started; then
+      return 0
+    fi
+    pane=$(fm_backend_visible_capture "$BACKEND" "$T" "$W" 2>/dev/null || true)
+    case "$pane" in
+      *'Do you trust this folder?'*|*'Do you trust these folders?'*)
+        AUGGIE_GATE_DETAIL="auggie stopped on its folder-trust dialog in window $T; Firstmate never auto-accepts project trust, so the worker was not started"
+        return 1
+        ;;
+      *'Welcome to Auggie'*)
+        AUGGIE_GATE_DETAIL="auggie stopped on its first-run onboarding dialog in window $T; complete auggie onboarding first"
+        return 1
+        ;;
+      *'Workspace Indexing Permission'*)
+        AUGGIE_GATE_DETAIL="auggie stopped on its workspace-indexing permission dialog in window $T"
+        return 1
+        ;;
+      *'not found. Use --list-models'*)
+        AUGGIE_GATE_DETAIL="auggie rejected --model '${MODEL:-}' in window $T; choose a model listed by 'auggie model list'"
+        return 1
+        ;;
+    esac
+    i=$((i + 1))
+    [ "$i" -ge "$max" ] || sleep "$interval"
+  done
+  AUGGIE_GATE_DETAIL="auggie never started processing its brief in window $T (no agent_start event reached the busy record)"
+  return 1
+}
+
+auggie_spawn_fail() {  # <detail>
+  printf '%s\n' "$(status_stamp_line "failed: $1")" >>"$STATE/$ID.status"
+  echo "error: $1" >&2
+  rovo_endpoint_cleanup
+  if [ "$SPAWN_ENDPOINT_CLOSED" != 1 ]; then
+    SPAWN_FRESH_COMMIT_PENDING=0
+    echo "warning: could not close endpoint $T after the failed auggie launch of $ID; its task record is kept and the worker stays reachable - stop it with fm-control.sh $ID exit, inspect it, then tear it down" >&2
+  fi
+}
+
 # Rewrite <meta> into <out> without the <owned keys>, placing <line>... ahead
 # of the first pr= line so the PR region stays the record's tail that
 # fm_pr_metadata_identity_parse requires. Preserved PR metadata must remain
@@ -6787,7 +6865,7 @@ if [ "$KIND" = secondmate ]; then
   fi
 fi
 case "$WIRING_HARNESS" in
-  pi|pi-signed|omp|opencode)
+  pi|pi-signed|omp|opencode|auggie)
     turnend_hook_cmd=$(fm_watcher_doorbell_shell_cmd "$FM_ROOT/bin/fm-watch-doorbell.sh" "$STATE_REAL" "$CONFIG" "$TURNEND")
     turnend_hook_js="\"$(json_escape "$turnend_hook_cmd")\""
     ;;
@@ -6802,7 +6880,7 @@ BUSY_GEN=
     ;;
   esac
   case "$WIRING_HARNESS" in
-  claude* | opencode* | pi | pi-signed | omp)
+  claude* | opencode* | pi | pi-signed | omp | auggie)
     # opencode arms on every detected major: OpenCode 2 and the OpenCode 1 /
     # undetected->1.x path both provision a busy-state plugin below that needs
     # this gen, so gating the arm on major >= 2 would leave OpenCode 1 without
@@ -7374,6 +7452,46 @@ export default function (pi: any) {
 }
 EOF
     ;;
+  auggie)
+    cat >"$STATE/$ID.auggie-ext.ts" <<EOF
+// Firstmate semantic busy-state events + turn-end notification for auggie
+// (Auggie CLI); written by fm-spawn under the contract owned by bin/fm-busy-lib.sh.
+// auggie 1.2.3 emits agent_start, turn_end, and agent_end (with event.willRetry
+// for automatic retry continuations; no agent_settled). On Herdr, it also
+// reports working/idle to the pane so composer identity and pane status stay
+// accurate.
+import { execFile } from "node:child_process";
+const notifyTurnEnd = $busy_notify_turnend;
+const busyEvent = (state: string, event: string) =>
+  new Promise<void>((resolve) => {
+    execFile("$FM_ROOT/bin/fm-busy-event.sh", [
+      "apply", "$STATE_REAL", "$ID", state,
+      "--gen", "$BUSY_GEN", "--source", "auggie-ext", "--event", event,
+    ], { env: { ...process.env, FM_CONFIG_OVERRIDE: "$(json_escape "$CONFIG")" } }, () => resolve());
+  });
+const herdrReport = (verb: string, state?: string) =>
+  new Promise<void>((resolve) => {
+    if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_PANE_ID) return resolve();
+    const args = ["pane", verb, process.env.HERDR_PANE_ID, "--source", "firstmate:auggie", "--agent", "auggie"];
+    if (state) args.push("--state", state);
+    execFile(process.env.HERDR_BIN_PATH || "herdr", args, () => resolve());
+  });
+export default function (pi: any) {
+  pi.on("session_start", () => herdrReport("report-agent", "idle"));
+  pi.on("agent_start", async () => {
+    await herdrReport("report-agent", "working");
+    return busyEvent("busy", "agent-start");
+  });
+  pi.on("agent_end", async (event: any) => {
+    if (event && event.willRetry === true) return;
+    await herdrReport("report-agent", "idle");
+    return busyEvent("idle", "agent-end");
+  });
+  pi.on("turn_end", () => { if (notifyTurnEnd) execFile("/bin/sh", ["-c", $turnend_hook_js]); });
+  pi.on("session_shutdown", () => herdrReport("release-agent"));
+}
+EOF
+    ;;
   codex*)
     # Semantic busy-state source negotiation (bin/fm-busy-lib.sh owns the
     # probes and the evidence). Neither Codex path is usable on the
@@ -7935,6 +8053,8 @@ LAUNCH=${LAUNCH//__PITURNEND__/$sq_piturnend}
 LAUNCH=${LAUNCH//__PIWATCH__/$sq_piwatch}
 LAUNCH=${LAUNCH//__OMPEXT__/$sq_ompext}
 LAUNCH=${LAUNCH//__OMPWORKERCFG__/$sq_ompcfg}
+LAUNCH=${LAUNCH//__AUGGIEEXT__/$(shell_quote "$STATE_REAL/$ID.auggie-ext.ts")}
+LAUNCH=${LAUNCH//__AUGGIESESSION__/$(shell_quote "$STATE_REAL/$ID.auggie-session.jsonl")}
 LAUNCH=${LAUNCH//__OPINPUT__/$sq_opinput}
 case "$HARNESS" in
 pi | pi-signed) LAUNCH=${LAUNCH//__PIBIN__/"$(shell_quote "$PI_BIN")"} ;;
@@ -7945,6 +8065,9 @@ omp)
   OMPPROFILE=
   [ -z "$OMP_PROFILE_PIN" ] || OMPPROFILE=" --profile $(shell_quote "$OMP_PROFILE_PIN")"
   LAUNCH=${LAUNCH//__OMPPROFILE__/$OMPPROFILE}
+  ;;
+auggie)
+  LAUNCH=${LAUNCH//__AUGGIEBIN__/"$(shell_quote "$AUGGIE_BIN")"}
   ;;
 devin)
   LAUNCH=${LAUNCH//__DEVINBIN__/"$(shell_quote "$DEVIN_BIN")"}
@@ -8043,7 +8166,7 @@ case "$LAUNCH" in
   ;;
 esac
 case "$HARNESS" in
-claude | codex | opencode | pi | pi-signed | grok | kimi | gemini | muse | rovo | agy | devin | commandcode | cortex | kiro | hermes | abacusai)
+claude | codex | opencode | pi | pi-signed | grok | kimi | gemini | muse | rovo | agy | devin | commandcode | cortex | kiro | hermes | abacusai | auggie)
   LAUNCH="env -u CURSOR_AGENT -u CURSOR_INVOKED_AS -u GEMINI_CLI $LAUNCH"
   ;;
 esac
@@ -8599,6 +8722,12 @@ fi
 if [ "$HARNESS" = abacusai ] && [ "$RAW_LAUNCH" -eq 0 ]; then
   if ! abacusai_wait_for_launch; then
     abacusai_spawn_fail "$ABACUSAI_GATE_DETAIL"
+    exit 1
+  fi
+fi
+if [ "$HARNESS" = auggie ] && [ "$RAW_LAUNCH" -eq 0 ]; then
+  if ! auggie_wait_for_launch; then
+    auggie_spawn_fail "$AUGGIE_GATE_DETAIL"
     exit 1
   fi
 fi

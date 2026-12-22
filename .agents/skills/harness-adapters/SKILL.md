@@ -99,6 +99,7 @@ A new tool remains undispatchable until the `verify` plan, its harness entry, ev
     "polytoken": "references/harness/polytoken.md",
     "cortex": "references/harness/cortex.md",
     "abacusai": "references/harness/abacusai.md",
+    "auggie": "references/harness/auggie.md",
     "kiro": "references/harness/kiro.md",
     "hermes": "references/harness/hermes.md"
   }
